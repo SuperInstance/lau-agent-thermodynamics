@@ -107,3 +107,17 @@ fn bad_input_does_not_panic() {
         .is_nan());
     assert!(!AgentFluctuation::new(1.0, 300.0).is_satisfied(1.0));
 }
+
+#[test]
+fn impossible_input_gives_no_learning_rate() {
+    let good = LearningEngine::new(600.0, 300.0, 4);
+    let reversed = LearningEngine::new(300.0, 600.0, 4);
+    for rate in [
+        reversed.optimal_learning_rate(1e-18, 10.0),
+        good.optimal_learning_rate(f64::NAN, 10.0),
+        good.optimal_learning_rate(1e-18, f64::NAN),
+        good.optimal_learning_rate(-1e-18, 10.0),
+    ] {
+        assert!(rate.is_nan(), "{rate}");
+    }
+}

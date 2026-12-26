@@ -109,8 +109,16 @@ impl LearningEngine {
         if total_bits <= 0.0 {
             return 0.0;
         }
+        if total_bits.is_nan() {
+            return f64::NAN;
+        }
         let max_rate = energy_budget / (self.cost_per_bit() * total_bits);
-        max_rate.min(1.0)
+        // `min` would turn NaN into 1.
+        if max_rate >= 0.0 {
+            max_rate.min(1.0)
+        } else {
+            f64::NAN
+        }
     }
 }
 
