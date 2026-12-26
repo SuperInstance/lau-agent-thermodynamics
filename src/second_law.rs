@@ -26,6 +26,8 @@ impl BeliefState {
 
     /// Create a uniform belief over n states.
     pub fn uniform(n: usize) -> Self {
+        // Empty above 2^24 states, to bound memory.
+        let n = if n > 1 << 24 { 0 } else { n };
         let p = 1.0 / n as f64;
         Self {
             probabilities: vec![p; n],
@@ -34,19 +36,25 @@ impl BeliefState {
 
     /// Create a deterministic (peaked) belief at state i.
     pub fn deterministic(n: usize, i: usize) -> Self {
+        let n = if n > 1 << 24 { 0 } else { n };
         let mut probs = vec![0.0; n];
-        probs[i] = 1.0;
-        Self { probabilities: probs }
+        match probs.get_mut(i) {
+            Some(p) => *p = 1.0,
+            // No such state: an invalid belief, not a panic.
+            None => probs.fill(f64::NAN),
+        }
+        Self {
+            probabilities: probs,
+        }
     }
 
     /// Shannon entropy in bits.
     pub fn shannon_entropy(&self) -> f64 {
-        -self
-            .probabilities
-            .iter()
-            .filter(|p| **p > 0.0)
-            .map(|p| p * p.log2())
-            .sum::<f64>()
+        let p = &self.probabilities;
+        if p.is_empty() || p.iter().any(|p| !p.is_finite() || *p < 0.0) {
+            return f64::NAN;
+        }
+        -p.iter().filter(|p| **p > 0.0).map(|p| p * p.log2()).sum::<f64>()
     }
 
     /// Thermodynamic entropy in J/K at temperature T.
@@ -57,6 +65,9 @@ impl BeliefState {
 
     /// Kullback-Leibler divergence from another belief state.
     pub fn kl_divergence(&self, other: &BeliefState) -> f64 {
+        if self.probabilities.len() != other.probabilities.len() {
+            return f64::NAN;
+        }
         self.probabilities
             .iter()
             .zip(other.probabilities.iter())
@@ -90,7 +101,9 @@ impl BeliefState {
     pub fn work_to_reduce_entropy(&self, target: &BeliefState, temperature: f64) -> f64 {
         let ds = target.shannon_entropy() - self.shannon_entropy();
         if ds < 0.0 {
-            -ds * BOLTZMANN * temperature
+            -ds * BOLTZMANN * temperature * crate::constants::LN2
+        } else if ds.is_nan() {
+            f64::NAN
         } else {
             0.0
         }
@@ -127,16 +140,20 @@ impl EntropyTracker {
     /// Check if second law is satisfied at step i.
     /// Entropy can decrease only if external work was applied.
     pub fn check_second_law(&self, step: usize) -> bool {
-        if step == 0 || step >= self.history.len() {
+        if step == 0 {
             return true;
         }
-        let ds = self.history[step].shannon_entropy() - self.history[step - 1].shannon_entropy();
-        if ds >= 0.0 {
-            return true; // Entropy increased or stayed same — always OK
-        }
-        // Entropy decreased — requires work
-        let work_required = -ds * BOLTZMANN * self.temperature;
-        self.work_applied[step] >= work_required
+        let (Some(now), Some(before), Some(&work)) = (
+            self.history.get(step),
+            self.history.get(step - 1),
+            self.work_applied.get(step),
+        ) else {
+            return false;
+        };
+        let ds = now.shannon_entropy() - before.shannon_entropy();
+        // Landauer: k_B T ln 2 of work for each bit removed.
+        let needed = (-ds).max(0.0) * BOLTZMANN * self.temperature * crate::constants::LN2;
+        !ds.is_nan() && work >= needed * (1.0 - 1e-9)
     }
 
     /// Total entropy change over all steps.

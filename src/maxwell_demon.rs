@@ -19,6 +19,9 @@ pub struct MaxwellDemon {
     pub memory_bits: f64,
     /// Whether the demon has erased its memory.
     pub memory_erased: bool,
+    /// Bits erased so far; their cost stays on the books.
+    #[serde(default)]
+    pub erased_bits: f64,
 }
 
 impl MaxwellDemon {
@@ -29,6 +32,7 @@ impl MaxwellDemon {
             observations_sorted: 0,
             memory_bits: 0.0,
             memory_erased: false,
+            erased_bits: 0.0,
         }
     }
 
@@ -43,11 +47,9 @@ impl MaxwellDemon {
 
     /// Sort n observations at once.
     pub fn sort_n(&mut self, n: u64) -> f64 {
-        let mut total_decrease = 0.0;
-        for _ in 0..n {
-            total_decrease += self.sort_observation();
-        }
-        total_decrease
+        self.observations_sorted = self.observations_sorted.saturating_add(n);
+        self.memory_bits += n as f64;
+        n as f64 * BOLTZMANN * self.temperature * LN2
     }
 
     /// Apparent entropy decrease (ignoring information cost).
@@ -64,27 +66,24 @@ impl MaxwellDemon {
     /// Net entropy change: erasure cost - apparent decrease.
     /// Should be ≥ 0 (second law preserved).
     pub fn net_entropy_change(&self) -> f64 {
-        // After erasure, the heat dissipated equals the entropy decrease
-        // Net: ΔS_universe = ΔS_env + Q_erasure / T
-        // ΔS_env = -k ln(2) * N (decreased)
-        // Q_erasure / T = k ln(2) * N (increased by erasure)
-        // Net = 0 (ideal) or > 0 (realistic)
-        let decrease = self.apparent_entropy_decrease() / self.temperature;
-        let erasure_heat = self.erasure_cost() / self.temperature;
-        erasure_heat - decrease
+        // J/K: erasure (paid and still owed) minus the entropy removed by sorting.
+        let bits = self.erased_bits + self.memory_bits - self.observations_sorted as f64;
+        BOLTZMANN * LN2 * bits
     }
 
     /// Erase the demon's memory.
     pub fn erase_memory(&mut self) -> f64 {
         let cost = self.erasure_cost();
         self.memory_erased = true;
+        self.erased_bits += self.memory_bits;
         self.memory_bits = 0.0;
         cost
     }
 
     /// Verify the second law is satisfied after complete cycle.
     pub fn verify_second_law(&self) -> bool {
-        self.net_entropy_change() >= -f64::EPSILON
+        let scale = BOLTZMANN * LN2 * self.observations_sorted as f64;
+        self.net_entropy_change() >= -1e-9 * scale
     }
 }
 
@@ -120,7 +119,7 @@ impl DemonCycleReport {
             energy_extracted,
             erasure_cost,
             net_energy,
-            second_law_ok: net_energy <= f64::EPSILON,
+            second_law_ok: net_energy <= 1e-9 * energy_extracted.abs(),
         }
     }
 }

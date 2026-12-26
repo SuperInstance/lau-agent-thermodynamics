@@ -32,3 +32,7 @@ pub use optimal_protocol::*;
 pub use jarzynski::*;
 pub use fluctuation::*;
 pub use schedule::*;
+
+#[doc = include_str!("../README.md")]
+#[cfg(doctest)]
+pub struct ReadmeDoctests;

@@ -30,14 +30,16 @@ impl EnergyBudget {
 
     /// Verify first law: input = computation + dissipation.
     pub fn verify_conservation(&self) -> bool {
-        let scale = self.input_energy.abs().max(self.computation_energy.abs()).max(self.dissipated_energy.abs()).max(1e-30);
-        (self.input_energy - self.computation_energy - self.dissipated_energy).abs()
-            < 1e-10 * scale
+        // Energy balances, and none is created (no negative dissipation).
+        let scale = self.input_energy.abs().max(self.computation_energy.abs()).max(self.dissipated_energy.abs());
+        scale.is_finite()
+            && self.dissipated_energy >= -1e-10 * scale
+            && (self.input_energy - self.computation_energy - self.dissipated_energy).abs() <= 1e-10 * scale
     }
 
     /// Fraction of input energy used for computation.
     pub fn computation_fraction(&self) -> f64 {
-        if self.input_energy.abs() < f64::EPSILON {
+        if self.input_energy == 0.0 {
             return 0.0;
         }
         self.computation_energy / self.input_energy
@@ -83,14 +85,16 @@ impl FirstLawAccounting {
 
     /// Verify conservation over all steps.
     pub fn verify_global_conservation(&self) -> bool {
-        let scale = self.total_input.abs().max(self.total_computation.abs()).max(self.total_dissipation.abs()).max(1e-30);
-        (self.total_input - self.total_computation - self.total_dissipation).abs()
-            < 1e-10 * scale
+        // Energy balances, and none is created (no negative dissipation).
+        let scale = self.total_input.abs().max(self.total_computation.abs()).max(self.total_dissipation.abs());
+        scale.is_finite()
+            && self.total_dissipation >= -1e-10 * scale
+            && (self.total_input - self.total_computation - self.total_dissipation).abs() <= 1e-10 * scale
     }
 
     /// Overall efficiency across all steps.
     pub fn overall_efficiency(&self) -> f64 {
-        if self.total_input.abs() < f64::EPSILON {
+        if self.total_input == 0.0 {
             return 0.0;
         }
         self.total_computation / self.total_input

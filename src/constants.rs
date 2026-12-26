@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Boltzmann constant in J/K.
-pub const BOLTZMANN: f64 = 1.38064852e-23;
+pub const BOLTZMANN: f64 = 1.380649e-23;
 
 /// Natural log of 2, used frequently in information-theoretic calculations.
 pub const LN2: f64 = std::f64::consts::LN_2;
@@ -50,7 +50,7 @@ impl ThermodynamicState {
 
     /// Thermodynamic efficiency of this state.
     pub fn efficiency(&self) -> f64 {
-        if self.work.abs() < f64::EPSILON {
+        if self.work == 0.0 {
             return 0.0;
         }
         (self.work - self.landauer_cost()) / self.work
@@ -70,12 +70,13 @@ mod tests {
 
     #[test]
     fn test_boltzmann_constant() {
-        assert_relative_eq!(BOLTZMANN, 1.38064852e-23, epsilon = 1e-30);
+        // SI 2019 defines k_B exactly.
+        assert_eq!(BOLTZMANN, 1.380649e-23);
     }
 
     #[test]
     fn test_ln2() {
-        assert_relative_eq!(LN2, 0.6931471805599453, epsilon = 1e-15);
+        assert_relative_eq!(LN2, 2.0f64.ln(), epsilon = 1e-15);
     }
 
     #[test]

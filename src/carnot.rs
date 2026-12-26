@@ -24,8 +24,9 @@ impl CarnotEngine {
 
     /// Carnot efficiency: η = 1 - T_cold / T_hot.
     pub fn efficiency(&self) -> f64 {
-        if self.t_hot < f64::EPSILON {
-            return 0.0;
+        // Needs 0 <= T_cold <= T_hot, T_hot > 0 (kelvin).
+        if !(self.t_hot > 0.0 && self.t_cold >= 0.0 && self.t_cold <= self.t_hot) {
+            return f64::NAN;
         }
         1.0 - self.t_cold / self.t_hot
     }
@@ -43,16 +44,20 @@ impl CarnotEngine {
     /// Work required to pump heat from cold to hot (learning = heat pump).
     pub fn work_for_pump(&self, q_cold: f64) -> f64 {
         let eff = self.efficiency();
-        if eff < f64::EPSILON {
-            return f64::INFINITY;
+        if eff.is_nan() {
+            return f64::NAN;
         }
-        q_cold * self.t_hot / (self.t_hot - self.t_cold) - q_cold
+        if self.t_cold == 0.0 || eff == 0.0 {
+            return if eff == 0.0 { 0.0 } else { f64::INFINITY };
+        }
+        // Reversible pump: W = Q_c (T_h - T_c) / T_c
+        q_cold * (self.t_hot - self.t_cold) / self.t_cold
     }
 
     /// Coefficient of performance for the heat pump (learning) mode.
     pub fn cop(&self) -> f64 {
         let diff = self.t_hot - self.t_cold;
-        if diff < f64::EPSILON {
+        if diff <= 0.0 {
             return f64::INFINITY;
         }
         self.t_cold / diff
@@ -77,18 +82,20 @@ impl LearningEngine {
         }
     }
 
-    /// Maximum information gain (in bits) achievable per cycle.
+    /// Entropy, in bits, removed by cooling from a uniform belief to T_cold,
+    /// for a model with one good state and a gap of `k_B T_hot` to the others.
     pub fn max_info_gain(&self) -> f64 {
         // Entropy difference between hot (uniform) and cold (Boltzmann) beliefs
         let hot_belief = BeliefState::uniform(self.n_states);
         let cold_agent = crate::third_law::CooledAgent::new(
-            crate::third_law::GroundState::new(0, self.n_states, BOLTZMANN * self.carnot.t_cold),
+            crate::third_law::GroundState::new(0, self.n_states, BOLTZMANN * self.carnot.t_hot),
             self.carnot.t_cold,
         );
         hot_belief.shannon_entropy() - cold_agent.belief().shannon_entropy()
     }
 
-    /// Energy cost per bit of learning.
+    /// Model: heat drawn from the hot reservoir by a Carnot engine that does
+    /// the work `k_B T_hot ln 2`, in joules per bit.
     pub fn cost_per_bit(&self) -> f64 {
         let eff = self.carnot.efficiency();
         if eff < f64::EPSILON {
@@ -99,7 +106,7 @@ impl LearningEngine {
 
     /// Optimal learning rate given available energy budget.
     pub fn optimal_learning_rate(&self, energy_budget: f64, total_bits: f64) -> f64 {
-        if total_bits < f64::EPSILON {
+        if total_bits <= 0.0 {
             return 0.0;
         }
         let max_rate = energy_budget / (self.cost_per_bit() * total_bits);
@@ -166,7 +173,7 @@ mod tests {
     fn test_optimal_learning_rate() {
         let le = LearningEngine::new(600.0, 300.0, 4);
         let rate = le.optimal_learning_rate(1e-18, 10.0);
-        assert!(rate >= 0.0 && rate <= 1.0);
+        assert!((0.0..=1.0).contains(&rate));
     }
 
     #[test]
