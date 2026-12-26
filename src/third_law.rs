@@ -69,7 +69,10 @@ pub struct CooledAgent {
 impl CooledAgent {
     /// Create a cooled agent.
     pub fn new(ground: GroundState, temperature: f64) -> Self {
-        Self { ground, temperature }
+        Self {
+            ground,
+            temperature,
+        }
     }
 
     /// Current belief at this temperature.
@@ -138,9 +141,7 @@ impl CoolingSchedule {
         let frac = step as f64 / self.n_steps as f64;
         match self.schedule_type {
             CoolingType::Linear => self.t_start - (self.t_start - self.t_end) * frac,
-            CoolingType::Exponential => {
-                self.t_start * (self.t_end / self.t_start).powf(frac)
-            }
+            CoolingType::Exponential => self.t_start * (self.t_end / self.t_start).powf(frac),
             CoolingType::Inverse => {
                 let alpha = (self.t_start - self.t_end) / (self.t_end * self.n_steps as f64);
                 self.t_start / (1.0 + alpha * step as f64)

@@ -46,7 +46,11 @@ impl FisherInformation {
         let n_params = n_params.min(4096);
         let mut g = DMatrix::zeros(n_params, n_params);
         for i in 0..n_params {
-            g[(i, i)] = if variance > 0.0 { 1.0 / variance } else { f64::NAN };
+            g[(i, i)] = if variance > 0.0 {
+                1.0 / variance
+            } else {
+                f64::NAN
+            };
         }
         Self {
             matrix: g,
@@ -177,9 +181,8 @@ impl GeodesicDistance {
             .map(|(pi, qi)| (pi * qi).sqrt())
             .sum();
 
-        let is_distribution = |v: &[f64]| {
-            v.iter().all(|x| *x >= 0.0) && (v.iter().sum::<f64>() - 1.0).abs() < 1e-9
-        };
+        let is_distribution =
+            |v: &[f64]| v.iter().all(|x| *x >= 0.0) && (v.iter().sum::<f64>() - 1.0).abs() < 1e-9;
         let distance = if p.len() == q.len() && is_distribution(p) && is_distribution(q) {
             2.0 * bc.min(1.0).acos()
         } else {

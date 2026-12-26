@@ -5,7 +5,10 @@ use nalgebra::DVector;
 struct Rng(u64);
 impl Rng {
     fn f(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
     }
 }
@@ -57,7 +60,10 @@ fn jarzynski_matches_direct_sum_and_survives_large_work() {
 #[test]
 fn pump_work_and_minimum_dissipation() {
     // W = Q_c (T_h - T_c) / T_c = 100 * 100 / 300
-    assert!(near(CarnotEngine::new(400.0, 300.0).work_for_pump(100.0), 100.0 / 3.0));
+    assert!(near(
+        CarnotEngine::new(400.0, 300.0).work_for_pump(100.0),
+        100.0 / 3.0
+    ));
     assert!(CarnotEngine::new(300.0, 400.0).efficiency().is_nan());
     // No path through a constant metric beats L^2 / tau.
     let fisher = FisherInformation::gaussian(1, 1.0);
@@ -96,6 +102,8 @@ fn bad_input_does_not_panic() {
     GroundState::new(9, 0, 1.0).residual_entropy(300.0);
     GroundState::new(0, usize::MAX, 1e-20).residual_entropy(300.0);
     CooledAgent::new(GroundState::new(9, 2, 1.0), 300.0).belief();
-    assert!(GeodesicDistance::categorical(&[2.0], &[0.5, 0.5]).distance.is_nan());
+    assert!(GeodesicDistance::categorical(&[2.0], &[0.5, 0.5])
+        .distance
+        .is_nan());
     assert!(!AgentFluctuation::new(1.0, 300.0).is_satisfied(1.0));
 }

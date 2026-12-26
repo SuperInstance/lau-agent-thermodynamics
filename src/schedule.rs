@@ -129,8 +129,7 @@ impl LearningSchedule {
         if self.total_cost == 0.0 {
             return 0.0;
         }
-        let useful = BOLTZMANN * self.config.t_end * LN2
-            * (self.config.n_states as f64).log2();
+        let useful = BOLTZMANN * self.config.t_end * LN2 * (self.config.n_states as f64).log2();
         useful / self.total_cost
     }
 
@@ -170,9 +169,7 @@ impl ScheduleRecommendation {
         let carnot = CarnotEngine::new(config.t_start, config.t_end);
         let carnot_eff = carnot.efficiency();
 
-        let min_cost = LandauerCost::new(config.t_end).for_bits(
-            (config.n_states as f64).log2(),
-        );
+        let min_cost = LandauerCost::new(config.t_end).for_bits((config.n_states as f64).log2());
         let landauer_ratio = if schedule.total_cost > 0.0 {
             min_cost / schedule.total_cost
         } else {
@@ -181,13 +178,19 @@ impl ScheduleRecommendation {
 
         let mut suggestions = Vec::new();
         if !schedule.within_budget() {
-            suggestions.push("Schedule exceeds energy budget. Consider fewer steps or smaller state space.".to_string());
+            suggestions.push(
+                "Schedule exceeds energy budget. Consider fewer steps or smaller state space."
+                    .to_string(),
+            );
         }
         if carnot_eff < 0.3 {
-            suggestions.push("Low Carnot efficiency. Consider reducing temperature gap.".to_string());
+            suggestions
+                .push("Low Carnot efficiency. Consider reducing temperature gap.".to_string());
         }
         if config.n_steps < 50 {
-            suggestions.push("Few steps may cause high dissipation. Consider more gradual cooling.".to_string());
+            suggestions.push(
+                "Few steps may cause high dissipation. Consider more gradual cooling.".to_string(),
+            );
         }
 
         let is_optimal = schedule.within_budget() && landauer_ratio > 0.5;

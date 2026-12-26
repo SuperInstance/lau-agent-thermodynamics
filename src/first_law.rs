@@ -31,10 +31,15 @@ impl EnergyBudget {
     /// Verify first law: input = computation + dissipation.
     pub fn verify_conservation(&self) -> bool {
         // Energy balances, and none is created (no negative dissipation).
-        let scale = self.input_energy.abs().max(self.computation_energy.abs()).max(self.dissipated_energy.abs());
+        let scale = self
+            .input_energy
+            .abs()
+            .max(self.computation_energy.abs())
+            .max(self.dissipated_energy.abs());
         scale.is_finite()
             && self.dissipated_energy >= -1e-10 * scale
-            && (self.input_energy - self.computation_energy - self.dissipated_energy).abs() <= 1e-10 * scale
+            && (self.input_energy - self.computation_energy - self.dissipated_energy).abs()
+                <= 1e-10 * scale
     }
 
     /// Fraction of input energy used for computation.
@@ -86,10 +91,15 @@ impl FirstLawAccounting {
     /// Verify conservation over all steps.
     pub fn verify_global_conservation(&self) -> bool {
         // Energy balances, and none is created (no negative dissipation).
-        let scale = self.total_input.abs().max(self.total_computation.abs()).max(self.total_dissipation.abs());
+        let scale = self
+            .total_input
+            .abs()
+            .max(self.total_computation.abs())
+            .max(self.total_dissipation.abs());
         scale.is_finite()
             && self.total_dissipation >= -1e-10 * scale
-            && (self.total_input - self.total_computation - self.total_dissipation).abs() <= 1e-10 * scale
+            && (self.total_input - self.total_computation - self.total_dissipation).abs()
+                <= 1e-10 * scale
     }
 
     /// Overall efficiency across all steps.

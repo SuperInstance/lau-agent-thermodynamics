@@ -138,11 +138,7 @@ impl OptimalProtocolBuilder {
     }
 
     /// Compute the speed-up factor: how much faster than a uniform protocol.
-    pub fn speedup_factor(
-        &self,
-        optimal_dissipation: f64,
-        uniform_dissipation: f64,
-    ) -> f64 {
+    pub fn speedup_factor(&self, optimal_dissipation: f64, uniform_dissipation: f64) -> f64 {
         if optimal_dissipation <= 0.0 {
             return 1.0;
         }
@@ -269,10 +265,7 @@ mod tests {
     #[test]
     fn test_protocol_rates() {
         let times = vec![0.0, 1.0];
-        let params = vec![
-            DVector::from_vec(vec![0.0]),
-            DVector::from_vec(vec![2.0]),
-        ];
+        let params = vec![DVector::from_vec(vec![0.0]), DVector::from_vec(vec![2.0])];
         let proto = ControlProtocol::new(times, params);
         assert!(proto.rates[0] > 0.0);
     }

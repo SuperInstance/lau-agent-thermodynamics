@@ -54,7 +54,10 @@ impl BeliefState {
         if p.is_empty() || p.iter().any(|p| !p.is_finite() || *p < 0.0) {
             return f64::NAN;
         }
-        -p.iter().filter(|p| **p > 0.0).map(|p| p * p.log2()).sum::<f64>()
+        -p.iter()
+            .filter(|p| **p > 0.0)
+            .map(|p| p * p.log2())
+            .sum::<f64>()
     }
 
     /// Thermodynamic entropy in J/K at temperature T.
@@ -161,7 +164,8 @@ impl EntropyTracker {
         if self.history.len() < 2 {
             return 0.0;
         }
-        self.history.last().unwrap().shannon_entropy() - self.history.first().unwrap().shannon_entropy()
+        self.history.last().unwrap().shannon_entropy()
+            - self.history.first().unwrap().shannon_entropy()
     }
 
     /// Total external work applied.
