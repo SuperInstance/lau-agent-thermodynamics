@@ -37,17 +37,19 @@ impl FluctuationTheorem {
     /// P(ΔS < 0) ≈ e^(-|ΔS| τ / k)
     pub fn probability_of_decrease(&self, delta_s: f64) -> f64 {
         if delta_s >= 0.0 {
-            return 1.0; // Entropy increase is common
+            return 1.0;
         }
-        (-delta_s.abs() * self.tau / BOLTZMANN).exp().min(1.0)
+        (delta_s / BOLTZMANN).exp()
     }
 
     /// Probability of observing a specific entropy production rate.
     /// Uses the Gallavotti-Cohen form: P(σ) ∝ e^(-I(σ) τ)
     /// where I(σ) is the large deviation rate function.
     pub fn probability_of_rate(&self, sigma: f64, mean_sigma: f64) -> f64 {
-        // Simplified large deviation: I(σ) ≈ (σ - mean)² / (2 * var)
-        let var = 2.0 * mean_sigma.abs().max(0.01); // Variance scales with mean
+        if mean_sigma <= 0.0 {
+            return f64::NAN;
+        }
+        let var = 2.0 * mean_sigma;
         let rate_function = (sigma - mean_sigma).powi(2) / (2.0 * var);
         (-rate_function * self.tau).exp()
     }
@@ -103,7 +105,8 @@ impl DetailedFluctuation {
 
     /// Verify the relation: ΔS_total ≥ 0 on average.
     pub fn verify_on_average(&self) -> bool {
-        self.net_entropy_production() >= -f64::EPSILON
+        let scale = self.forward_entropy.abs() + self.reverse_entropy.abs();
+        self.net_entropy_production() >= -1e-9 * scale
     }
 }
 
@@ -157,7 +160,7 @@ impl AgentFluctuation {
     /// Verify integral fluctuation theorem: ⟨e^(-ΔS/k)⟩ = 1.
     pub fn verify_integral_theorem(&self) -> f64 {
         if self.entropy_productions.is_empty() {
-            return 1.0;
+            return f64::NAN;
         }
         let avg: f64 = self
             .entropy_productions

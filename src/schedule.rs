@@ -7,9 +7,6 @@
 use crate::carnot::CarnotEngine;
 use crate::constants::{BOLTZMANN, LN2};
 use crate::landauer::LandauerCost;
-use crate::optimal_protocol::OptimalProtocolBuilder;
-use crate::thermodynamic_length::FisherInformation;
-use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
 
 /// Configuration for an agent learning schedule.
@@ -52,6 +49,23 @@ impl LearningSchedule {
         let _carnot = CarnotEngine::new(config.t_start, config.t_end);
 
         // Temperature schedule: exponential cooling (Carnot-optimal)
+        // Needs at least one step and one state, and positive temperatures.
+        // Otherwise the schedule is empty and its cost is NaN.
+        let valid = config.n_steps >= 1
+            && config.n_steps <= 1 << 20
+            && config.n_states >= 1
+            && config.t_start > 0.0
+            && config.t_end > 0.0;
+        if !valid {
+            return Self {
+                config,
+                temperatures: Vec::new(),
+                landauer_costs: Vec::new(),
+                cumulative_energy: Vec::new(),
+                entropy_estimates: Vec::new(),
+                total_cost: f64::NAN,
+            };
+        }
         let temperatures: Vec<f64> = (0..=config.n_steps)
             .map(|i| {
                 let frac = i as f64 / config.n_steps as f64;
@@ -60,8 +74,10 @@ impl LearningSchedule {
             .collect();
 
         // Landauer cost at each step
+        // n steps, each erasing 1/n of the bits at the temperature it ends on.
         let landauer_costs: Vec<f64> = temperatures
             .iter()
+            .skip(1)
             .map(|&t| {
                 let lc = LandauerCost::new(t);
                 // Cost per bit decreases as temperature drops
@@ -82,7 +98,11 @@ impl LearningSchedule {
         let entropy_estimates: Vec<f64> = temperatures
             .iter()
             .map(|&t| {
-                let frac = (t - config.t_end) / (config.t_start - config.t_end);
+                let frac = if config.t_start == config.t_end {
+                    1.0
+                } else {
+                    (t - config.t_end) / (config.t_start - config.t_end)
+                };
                 max_entropy * frac
             })
             .collect();
@@ -106,11 +126,10 @@ impl LearningSchedule {
 
     /// Efficiency of the schedule (useful work / total cost).
     pub fn efficiency(&self) -> f64 {
-        if self.total_cost < f64::EPSILON {
+        if self.total_cost == 0.0 {
             return 0.0;
         }
-        let useful = BOLTZMANN * self.config.t_end * LN2
-            * (self.config.n_states as f64).log2();
+        let useful = BOLTZMANN * self.config.t_end * LN2 * (self.config.n_states as f64).log2();
         useful / self.total_cost
     }
 
@@ -150,10 +169,8 @@ impl ScheduleRecommendation {
         let carnot = CarnotEngine::new(config.t_start, config.t_end);
         let carnot_eff = carnot.efficiency();
 
-        let min_cost = LandauerCost::new(config.t_end).for_bits(
-            (config.n_states as f64).log2(),
-        );
-        let landauer_ratio = if schedule.total_cost > f64::EPSILON {
+        let min_cost = LandauerCost::new(config.t_end).for_bits((config.n_states as f64).log2());
+        let landauer_ratio = if schedule.total_cost > 0.0 {
             min_cost / schedule.total_cost
         } else {
             0.0
@@ -161,13 +178,19 @@ impl ScheduleRecommendation {
 
         let mut suggestions = Vec::new();
         if !schedule.within_budget() {
-            suggestions.push("Schedule exceeds energy budget. Consider fewer steps or smaller state space.".to_string());
+            suggestions.push(
+                "Schedule exceeds energy budget. Consider fewer steps or smaller state space."
+                    .to_string(),
+            );
         }
         if carnot_eff < 0.3 {
-            suggestions.push("Low Carnot efficiency. Consider reducing temperature gap.".to_string());
+            suggestions
+                .push("Low Carnot efficiency. Consider reducing temperature gap.".to_string());
         }
         if config.n_steps < 50 {
-            suggestions.push("Few steps may cause high dissipation. Consider more gradual cooling.".to_string());
+            suggestions.push(
+                "Few steps may cause high dissipation. Consider more gradual cooling.".to_string(),
+            );
         }
 
         let is_optimal = schedule.within_budget() && landauer_ratio > 0.5;

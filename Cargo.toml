@@ -1,8 +1,9 @@
 [package]
 name = "lau-agent-thermodynamics"
-version = "0.1.0"
+version = "0.2.0"
+exclude = ["AGENT.md", "CLAUDE.md", "memory/", "target/"]
 edition = "2021"
-description = "Full thermodynamic treatment of agents — Landauer bound, Carnot efficiency, Maxwell's demon, Szilard engine, fluctuation theorems, and optimal learning schedules"
+description = "Textbook thermodynamics of computation on a small agent model: Landauer, Carnot, Szilard, Jarzynski, fluctuation relations, cooling schedules"
 license = "MIT"
 repository = "https://github.com/SuperInstance/lau-agent-thermodynamics"
 keywords = ["thermodynamics", "agents", "landauer", "entropy", "computation"]

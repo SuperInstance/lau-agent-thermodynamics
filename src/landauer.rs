@@ -38,15 +38,15 @@ impl LandauerCost {
     pub fn bits_from_energy(&self, energy: f64) -> f64 {
         let per_bit = self.per_bit();
         if per_bit == 0.0 {
-            return 0.0;
+            return f64::NAN;
         }
         energy / per_bit
     }
 
     /// Temperature from a known cost and bit count.
     pub fn temperature_from_cost(cost: f64, n_bits: f64) -> f64 {
-        if n_bits < f64::EPSILON {
-            return 0.0;
+        if n_bits <= 0.0 {
+            return f64::NAN;
         }
         cost / (BOLTZMANN * LN2 * n_bits)
     }
@@ -80,7 +80,9 @@ impl ErasureRecord {
 
     /// Whether this erasure satisfies the Landauer bound.
     pub fn satisfies_bound(&self) -> bool {
-        self.energy_used >= self.minimum_energy()
+        self.bits_erased >= 0.0
+            && self.temperature >= 0.0
+            && self.energy_used >= self.minimum_energy()
     }
 
     /// Excess energy above the Landauer bound.

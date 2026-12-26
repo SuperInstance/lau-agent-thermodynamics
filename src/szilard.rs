@@ -55,7 +55,8 @@ impl SzilardEngine {
     /// If reset cost is included, net work = 0 (no free lunch).
     pub fn net_work(&self) -> f64 {
         if self.include_reset_cost {
-            0.0 // Reset cost exactly equals extracted work
+            // Resetting each bit costs k_B T ln 2.
+            self.work_extracted - self.work_per_bit() * self.bits_consumed
         } else {
             self.work_extracted
         }
@@ -64,7 +65,7 @@ impl SzilardEngine {
     /// Efficiency: net work / theoretical maximum.
     pub fn efficiency(&self) -> f64 {
         let theoretical_max = self.work_per_bit() * self.bits_consumed;
-        if theoretical_max < f64::EPSILON {
+        if theoretical_max <= 0.0 {
             return 0.0;
         }
         self.work_extracted / theoretical_max
@@ -122,7 +123,7 @@ impl SzilardCycle {
 
     /// Verify no second law violation.
     pub fn verify_second_law(&self) -> bool {
-        self.net_work <= f64::EPSILON
+        self.net_work <= 1e-9 * self.work_extracted.abs()
     }
 }
 
@@ -155,7 +156,7 @@ impl InformationFuel {
 
     /// Temperature needed to extract given work from given bits.
     pub fn temperature_for_work(work: f64, n_bits: f64) -> f64 {
-        if n_bits < f64::EPSILON {
+        if n_bits <= 0.0 {
             return 0.0;
         }
         work / (BOLTZMANN * LN2 * n_bits)

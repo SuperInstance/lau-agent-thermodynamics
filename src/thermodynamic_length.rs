@@ -23,7 +23,8 @@ impl FisherInformation {
     pub fn categorical(probabilities: &[f64]) -> Self {
         let n = probabilities.len();
         // Free parameters: first n-1
-        let k = n - 1;
+        // At most 4096 parameters, to bound memory.
+        let k = n.saturating_sub(1).min(4096);
         let p_n = probabilities.last().copied().unwrap_or(0.5);
 
         let mut g = DMatrix::zeros(k, k);
@@ -42,21 +43,38 @@ impl FisherInformation {
 
     /// Compute Fisher information for a Gaussian distribution.
     pub fn gaussian(n_params: usize, variance: f64) -> Self {
+        let n_params = n_params.min(4096);
         let mut g = DMatrix::zeros(n_params, n_params);
         for i in 0..n_params {
-            g[(i, i)] = 1.0 / variance;
+            g[(i, i)] = if variance > 0.0 {
+                1.0 / variance
+            } else {
+                f64::NAN
+            };
         }
-        Self { matrix: g, dim: n_params }
+        Self {
+            matrix: g,
+            dim: n_params,
+        }
     }
 
     /// Inverse of the Fisher information matrix.
     pub fn inverse(&self) -> DMatrix<f64> {
-        self.matrix.clone().try_inverse().unwrap_or_else(|| DMatrix::identity(self.dim, self.dim))
+        // A singular metric has no inverse: all NaN, not a stand-in.
+        let (r, c) = self.matrix.shape();
+        let nan = || DMatrix::from_element(r, c, f64::NAN);
+        if r != c {
+            return nan();
+        }
+        self.matrix.clone().try_inverse().unwrap_or_else(nan)
     }
 
     /// Fisher-Rao distance between two nearby distributions.
     /// ds² = dθ^T * G * dθ
     pub fn infinitesimal_distance(&self, dtheta: &DVector<f64>) -> f64 {
+        if self.matrix.shape() != (dtheta.len(), dtheta.len()) {
+            return f64::NAN;
+        }
         let quad = dtheta.transpose() * &self.matrix * dtheta;
         quad[(0, 0)].sqrt()
     }
@@ -78,6 +96,10 @@ impl ThermodynamicPath {
     /// Linear interpolation path between start and end.
     pub fn linear(start: &DVector<f64>, end: &DVector<f64>, n_steps: usize) -> Self {
         let mut waypoints = Vec::new();
+        if start.len() != end.len() || n_steps > 1 << 20 {
+            return Self { waypoints };
+        }
+        let n_steps = n_steps.max(1);
         for i in 0..=n_steps {
             let t = i as f64 / n_steps as f64;
             let point = start + t * (end - start);
@@ -91,6 +113,9 @@ impl ThermodynamicPath {
     pub fn thermodynamic_length(&self, fisher: &FisherInformation) -> f64 {
         let mut total = 0.0;
         for i in 1..self.waypoints.len() {
+            if self.waypoints[i].len() != self.waypoints[i - 1].len() {
+                return f64::NAN;
+            }
             let dtheta = &self.waypoints[i] - &self.waypoints[i - 1];
             total += fisher.infinitesimal_distance(&dtheta);
         }
@@ -100,16 +125,22 @@ impl ThermodynamicPath {
     /// Compute the dissipation integral for this path.
     /// Dissipation = ∫ (dθ/dt)^T * G * (dθ/dt) dt
     pub fn dissipation(&self, fisher: &FisherInformation, total_time: f64) -> f64 {
-        if self.waypoints.len() < 2 {
+        let n = self.waypoints.len();
+        if n < 2 {
             return 0.0;
         }
-        let dt = total_time / (self.waypoints.len() - 1) as f64;
+        if total_time <= 0.0 {
+            return f64::INFINITY;
+        }
+        let dt = total_time / (n - 1) as f64;
         let mut total = 0.0;
-        for i in 1..self.waypoints.len() {
+        for i in 1..n {
+            if self.waypoints[i].len() != self.waypoints[i - 1].len() {
+                return f64::NAN;
+            }
             let dtheta = &self.waypoints[i] - &self.waypoints[i - 1];
-            let velocity = dtheta / dt;
-            let quad = velocity.transpose() * &fisher.matrix * &velocity;
-            total += quad[(0, 0)] * dt;
+            let speed = fisher.infinitesimal_distance(&dtheta) / dt;
+            total += speed * speed * dt;
         }
         total
     }
@@ -150,7 +181,13 @@ impl GeodesicDistance {
             .map(|(pi, qi)| (pi * qi).sqrt())
             .sum();
 
-        let distance = 2.0 * bc.acos().max(0.0);
+        let is_distribution =
+            |v: &[f64]| v.iter().all(|x| *x >= 0.0) && (v.iter().sum::<f64>() - 1.0).abs() < 1e-9;
+        let distance = if p.len() == q.len() && is_distribution(p) && is_distribution(q) {
+            2.0 * bc.min(1.0).acos()
+        } else {
+            f64::NAN
+        };
 
         Self {
             distance,
@@ -161,10 +198,14 @@ impl GeodesicDistance {
 
     /// Compute for Gaussian distributions with same variance.
     pub fn gaussian(mean_p: &DVector<f64>, mean_q: &DVector<f64>, variance: f64) -> Self {
-        let diff = mean_q - mean_p;
-        let dist_sq = diff.dot(&diff) / variance;
+        let distance = if mean_p.len() == mean_q.len() && variance > 0.0 {
+            let diff = mean_q - mean_p;
+            (diff.dot(&diff) / variance).sqrt()
+        } else {
+            f64::NAN
+        };
         Self {
-            distance: dist_sq.sqrt(),
+            distance,
             start: mean_p.clone(),
             end: mean_q.clone(),
         }

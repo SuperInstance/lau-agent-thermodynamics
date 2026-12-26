@@ -69,26 +69,34 @@ impl JarzynskiEstimator {
     }
 
     /// Jarzynski average: ⟨e^(-βW)⟩.
-    pub fn jarzynski_average(&self) -> f64 {
-        if self.trajectories.is_empty() {
-            return 1.0;
+    /// `ln <exp(-beta W)>` by log-sum-exp, so large works do not underflow.
+    /// NaN with no trajectories or unusable weights.
+    fn log_average(&self) -> f64 {
+        let weights: f64 = self.trajectories.iter().map(|t| t.weight).sum();
+        let usable = |t: &Trajectory| t.weight >= 0.0 && t.weight.is_finite();
+        if !(weights > 0.0 && weights.is_finite() && self.trajectories.iter().all(usable)) {
+            return f64::NAN;
         }
-        let total_weight: f64 = self.trajectories.iter().map(|t| t.weight).sum();
-        let weighted_sum: f64 = self
+        let terms: Vec<f64> = self
             .trajectories
             .iter()
-            .map(|t| t.boltzmann_factor(self.beta))
-            .sum();
-        weighted_sum / total_weight
+            .filter(|t| t.weight > 0.0)
+            .map(|t| t.weight.ln() - self.beta * t.work)
+            .collect();
+        let top = terms.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if !top.is_finite() || terms.iter().any(|x| x.is_nan()) {
+            return f64::NAN;
+        }
+        top + terms.iter().map(|x| (x - top).exp()).sum::<f64>().ln() - weights.ln()
+    }
+
+    pub fn jarzynski_average(&self) -> f64 {
+        self.log_average().exp()
     }
 
     /// Estimated free energy difference: ΔF = -kT ln(⟨e^(-βW)⟩).
     pub fn free_energy_estimate(&self) -> f64 {
-        let avg = self.jarzynski_average();
-        if avg <= 0.0 {
-            return f64::INFINITY;
-        }
-        -(1.0 / self.beta) * avg.ln()
+        -self.log_average() / self.beta
     }
 
     /// Mean work.
@@ -127,9 +135,8 @@ impl JarzynskiEstimator {
 
     /// Check Jarzynski equality: ⟨e^(-βW)⟩ ≈ e^(-βΔF).
     pub fn verify_equality(&self, delta_f: f64, tolerance: f64) -> bool {
-        let lhs = self.jarzynski_average();
-        let rhs = (-self.beta * delta_f).exp();
-        (lhs - rhs).abs() < tolerance
+        // Relative comparison of <exp(-beta W)> with exp(-beta delta_f).
+        (self.log_average() + self.beta * delta_f).abs() < tolerance
     }
 
     /// Cumulant expansion estimate (2nd order).
@@ -160,7 +167,9 @@ mod tests {
     #[test]
     fn test_jarzynski_empty() {
         let est = JarzynskiEstimator::new(300.0);
-        assert_relative_eq!(est.jarzynski_average(), 1.0, epsilon = 1e-10);
+        // No trajectories show nothing.
+        assert!(est.jarzynski_average().is_nan());
+        assert!(est.free_energy_estimate().is_nan());
     }
 
     #[test]

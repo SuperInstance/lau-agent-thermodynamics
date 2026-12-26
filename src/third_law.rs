@@ -38,23 +38,20 @@ impl GroundState {
     /// Boltzmann distribution entropy: S = k * sum(p_i * ln(1/p_i))
     /// In the low-T limit, S ~ k * exp(-ΔE / kT)
     pub fn residual_entropy(&self, temperature: f64) -> f64 {
-        if temperature < f64::EPSILON {
+        // In J/K. One state at energy 0, the others at `energy_gap` joules.
+        if self.n_states == 0 || self.energy_gap < 0.0 || temperature.is_nan() {
+            return f64::NAN;
+        }
+        if temperature <= 0.0 {
             return 0.0;
         }
-        // Boltzmann weights
-        let z = 1.0 + (self.n_states - 1) as f64
-            * (-self.energy_gap / (BOLTZMANN * temperature)).exp();
-        let p0 = 1.0 / z;
-        let p_other = (-self.energy_gap / (BOLTZMANN * temperature)).exp() / z;
-
-        let mut s = 0.0;
-        if p0 > 0.0 {
-            s -= p0 * p0.ln();
-        }
-        for _ in 1..self.n_states {
-            if p_other > 0.0 {
-                s -= p_other * p_other.ln();
-            }
+        let others = (self.n_states - 1) as f64;
+        let x = (-self.energy_gap / (BOLTZMANN * temperature)).exp();
+        let z = 1.0 + others * x;
+        let (p0, p) = (1.0 / z, x / z);
+        let mut s = -p0 * p0.ln();
+        if p > 0.0 {
+            s -= others * p * p.ln();
         }
         BOLTZMANN * s
     }
@@ -72,7 +69,10 @@ pub struct CooledAgent {
 impl CooledAgent {
     /// Create a cooled agent.
     pub fn new(ground: GroundState, temperature: f64) -> Self {
-        Self { ground, temperature }
+        Self {
+            ground,
+            temperature,
+        }
     }
 
     /// Current belief at this temperature.
@@ -81,15 +81,14 @@ impl CooledAgent {
             return self.ground.belief();
         }
         let beta = 1.0 / (BOLTZMANN * self.temperature);
-        let mut probs = vec![0.0; self.ground.n_states];
-
-        probs[self.ground.optimal_state] = 1.0;
-        let boltz_other = (-self.ground.energy_gap * beta).exp();
-        for i in 0..self.ground.n_states {
-            if i != self.ground.optimal_state {
-                probs[i] = boltz_other;
-            }
+        let n = self.ground.n_states;
+        if self.ground.optimal_state >= n || n > 1 << 24 {
+            return BeliefState::deterministic(n, n);
         }
+        let mut probs = vec![0.0; n];
+
+        probs.fill((-self.ground.energy_gap * beta).exp());
+        probs[self.ground.optimal_state] = 1.0;
         BeliefState::new(probs)
     }
 
@@ -142,9 +141,7 @@ impl CoolingSchedule {
         let frac = step as f64 / self.n_steps as f64;
         match self.schedule_type {
             CoolingType::Linear => self.t_start - (self.t_start - self.t_end) * frac,
-            CoolingType::Exponential => {
-                self.t_start * (self.t_end / self.t_start).powf(frac)
-            }
+            CoolingType::Exponential => self.t_start * (self.t_end / self.t_start).powf(frac),
             CoolingType::Inverse => {
                 let alpha = (self.t_start - self.t_end) / (self.t_end * self.n_steps as f64);
                 self.t_start / (1.0 + alpha * step as f64)
@@ -154,6 +151,10 @@ impl CoolingSchedule {
 
     /// Full schedule of temperatures.
     pub fn all_temperatures(&self) -> Vec<f64> {
+        // Empty above 2^20 steps, to bound memory.
+        if self.n_steps > 1 << 20 {
+            return Vec::new();
+        }
         (0..=self.n_steps).map(|i| self.temperature_at(i)).collect()
     }
 

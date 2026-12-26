@@ -22,8 +22,12 @@ impl ControlProtocol {
     /// Create a protocol from time-parameter pairs.
     pub fn new(times: Vec<f64>, parameters: Vec<DVector<f64>>) -> Self {
         let mut rates = Vec::new();
-        for i in 1..times.len() {
+        for i in 1..times.len().min(parameters.len()) {
             let dt = times[i] - times[i - 1];
+            if parameters[i].len() != parameters[i - 1].len() {
+                rates.push(f64::NAN);
+                continue;
+            }
             let dtheta = &parameters[i] - &parameters[i - 1];
             if dt > 0.0 {
                 rates.push(dtheta.norm() / dt);
@@ -31,7 +35,7 @@ impl ControlProtocol {
                 rates.push(0.0);
             }
         }
-        if rates.len() < times.len() {
+        if rates.len() < times.len().min(parameters.len()) {
             rates.push(0.0);
         }
         Self {
@@ -87,6 +91,10 @@ impl OptimalProtocolBuilder {
         let mut segment_lengths = Vec::new();
         let _total_length = (end - start).norm(); // Simplified
 
+        // Bounded, and empty if the two ends do not match.
+        if start.len() != end.len() || self.n_steps > 1 << 20 {
+            return ControlProtocol::new(Vec::new(), Vec::new());
+        }
         for i in 0..self.n_steps {
             let t_start = i as f64 / self.n_steps as f64;
             let t_end = (i + 1) as f64 / self.n_steps as f64;
@@ -123,19 +131,15 @@ impl OptimalProtocolBuilder {
     /// Compute minimum dissipation for a given path length and time.
     /// D_min = L² / (2T) where L is thermodynamic length and T is total time.
     pub fn minimum_dissipation(&self, thermodynamic_length: f64) -> f64 {
-        if self.total_time < f64::EPSILON {
+        if self.total_time <= 0.0 {
             return f64::INFINITY;
         }
-        thermodynamic_length.powi(2) / (2.0 * self.total_time)
+        thermodynamic_length.powi(2) / self.total_time
     }
 
     /// Compute the speed-up factor: how much faster than a uniform protocol.
-    pub fn speedup_factor(
-        &self,
-        optimal_dissipation: f64,
-        uniform_dissipation: f64,
-    ) -> f64 {
-        if optimal_dissipation < f64::EPSILON {
+    pub fn speedup_factor(&self, optimal_dissipation: f64, uniform_dissipation: f64) -> f64 {
+        if optimal_dissipation <= 0.0 {
             return 1.0;
         }
         uniform_dissipation / optimal_dissipation
@@ -174,7 +178,7 @@ impl ProtocolComparison {
         Self {
             uniform_dissipation: uniform_diss,
             optimal_dissipation: optimal_diss,
-            improvement: if optimal_diss > f64::EPSILON {
+            improvement: if optimal_diss > 0.0 {
                 uniform_diss / optimal_diss
             } else {
                 1.0
@@ -228,7 +232,8 @@ mod tests {
         let fisher = FisherInformation::categorical(&[0.5, 0.5]);
         let builder = OptimalProtocolBuilder::new(fisher, 1.0, 100);
         let d = builder.minimum_dissipation(1.0);
-        assert_relative_eq!(d, 0.5, epsilon = 1e-10);
+        // The bound for the integral of v^T g v is L^2 / tau.
+        assert_relative_eq!(d, 1.0, epsilon = 1e-10);
     }
 
     #[test]
@@ -253,16 +258,14 @@ mod tests {
         let start = DVector::from_vec(vec![0.1]);
         let end = DVector::from_vec(vec![0.9]);
         let comp = ProtocolComparison::compare(&fisher, &start, &end, 1.0, 100);
-        assert!(comp.improvement >= 1.0);
+        // A straight path in a constant metric is already optimal.
+        assert_relative_eq!(comp.improvement, 1.0, epsilon = 1e-10);
     }
 
     #[test]
     fn test_protocol_rates() {
         let times = vec![0.0, 1.0];
-        let params = vec![
-            DVector::from_vec(vec![0.0]),
-            DVector::from_vec(vec![2.0]),
-        ];
+        let params = vec![DVector::from_vec(vec![0.0]), DVector::from_vec(vec![2.0])];
         let proto = ControlProtocol::new(times, params);
         assert!(proto.rates[0] > 0.0);
     }
